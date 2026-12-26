@@ -558,15 +558,21 @@ cdef class Model(SCIPModel):
 
 
 cdef class GCGPricingModel(SCIPModel):
+    cdef GCG* _gcgptr
+
     @staticmethod
-    cdef create(SCIP* scip):
+    cdef create(SCIP* scip, GCG* gcg=NULL):
         """Creates a pricing problem model and appropriately assigns the scip and bestsol parameters
+
+        gcg is the GCG data structure the pricing problem belongs to (needed by createGcgCol); the pricing
+        problem itself has no pricer from which it could be looked up.
         """
         if scip == NULL:
             raise Warning("cannot create Model with SCIP* == NULL")
         model = GCGPricingModel(createscip=False)
         model._scip = scip
         model._bestSol = Solution.create(scip, SCIPgetBestSol(scip))
+        (<GCGPricingModel>model)._gcgptr = gcg
         return model
 
     def createGcgCol(self, probnr, variables, vals, bool isray, redcost):
@@ -579,7 +585,10 @@ cdef class GCGPricingModel(SCIPModel):
         :param redcost: last known reduced cost
         """
         cdef GCG_COL * gcg_col
-        cdef GCG* gcg = GCGpricerGetGcg(self._scip)
+        # GCGpricerGetGcg() expects the master problem; called on a pricing problem it dereferences a NULL pricer
+        cdef GCG* gcg = self._gcgptr
+        if gcg == NULL:
+            raise Warning("createGcgCol: the GCG data structure is unknown (pricing model not created by a pricing solver callback)")
         nvars = len(variables)
         cdef SCIP_VAR ** c_vars = <SCIP_VAR**>malloc(nvars * sizeof(SCIP_VAR*))
         cdef SCIP_Real * c_vals = <SCIP_Real*>malloc(nvars * sizeof(SCIP_Real))
